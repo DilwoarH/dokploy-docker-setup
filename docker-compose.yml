@@ -50,7 +50,22 @@ services:
     environment:
       DATABASE_URL: postgres://dokploy:${DOKPLOY_DB_PASSWORD}@dokploy-postgres:5432/dokploy
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?run ./setup.sh to create .env}
+      # Generated domains become <app>-<hash>.localhost instead of <app>-<hash>-<ip>.sslip.io
+      LOCAL_DOMAINS: ${LOCAL_DOMAINS:-true}
+      LOCAL_DOMAIN_SUFFIX: ${LOCAL_DOMAIN_SUFFIX:-localhost}
+    # Same as the image's own start command, with the local-domains patch run first.
+    # If a future Dokploy image changes its start command, update this to match
+    # (docker inspect dokploy/dokploy:<tag> -f '{{json .Config.Cmd}}').
+    command:
+      - sh
+      - -c
+      - >-
+        node /opt/local-domains/patch-local-domains.mjs;
+        node -r dotenv/config dist/wait-for-postgres.mjs &&
+        node -r dotenv/config dist/migration.mjs &&
+        exec node -r dotenv/config dist/server.mjs
     volumes:
+      - ./dokploy/patch-local-domains.mjs:/opt/local-domains/patch-local-domains.mjs:ro
       - /var/run/docker.sock:/var/run/docker.sock
       # Must be the same path on the host and in the container: Dokploy asks the
       # Docker daemon to bind-mount files under /etc/dokploy into Traefik and your apps.

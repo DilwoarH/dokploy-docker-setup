@@ -44,6 +44,7 @@ It walks you through each step and asks before changing anything:
    - the Postgres superuser name
    - passwords: type your own, or press Enter to generate one
    - optionally, app databases to create on first start
+   - whether generated app domains use `*.localhost`
 
    It shows a summary before writing anything.
 6. Offers to start the stack and waits until Dokploy is healthy.
@@ -63,6 +64,35 @@ docker compose up -d
 ```
 
 The first start takes a minute or two while Dokploy runs its database migrations. When it's ready, open http://localhost:3000 and create your admin account.
+
+## App domains on localhost
+
+By default, Dokploy generates domains like `myapp-1a2b3c-203-0-113-7.sslip.io`. This setup changes the generated domains to `myapp-1a2b3c.localhost`. That covers the **Generate domain** button, templates and the onboarding demo app.
+
+Browsers, `curl` and macOS resolve any `*.localhost` name to this machine, where Traefik routes the request to your app. So you can open `http://myapp-1a2b3c.localhost` with no DNS or `/etc/hosts` changes. If you changed `TRAEFIK_HTTP_PORT` from 80, add the port, for example `http://myapp-1a2b3c.localhost:8080`.
+
+You can also type any `<name>.localhost` domain by hand when you add a domain to an app. Leave HTTPS off, because certificates can't be issued for `.localhost`.
+
+### How it works
+
+Dokploy has no setting for the generated-domain suffix; it's built into Dokploy's code. When the container starts, [`dokploy/patch-local-domains.mjs`](dokploy/patch-local-domains.mjs) rewrites that one piece of the built code before Dokploy runs. The script never stops Dokploy from starting. If a future Dokploy version changes that code, the script logs a warning and generated domains go back to `sslip.io`. Check its output with:
+
+```bash
+docker compose logs dokploy | grep local-domains
+```
+
+To turn it off or change the suffix, set these in `.env`:
+
+- `LOCAL_DOMAINS=false` keeps Dokploy's default `sslip.io` domains.
+- `LOCAL_DOMAIN_SUFFIX` sets a different suffix, for example `dokploy.localhost`.
+
+Then recreate the container:
+
+```bash
+docker compose up -d --force-recreate dokploy
+```
+
+Domains Dokploy has already created are not changed.
 
 ## Using the shared database
 
@@ -126,6 +156,8 @@ Settings live in `.env`. See `.env.example` for the full list.
 | `DOKPLOY_DB_PASSWORD` | generated | Password for Dokploy's own `dokploy` role |
 | `BETTER_AUTH_SECRET` | generated | Signs Dokploy login sessions. If you change it, everyone has to log in again. |
 | `APP_DATABASES` | empty | Databases created on first start only |
+| `LOCAL_DOMAINS` | `true` | Use `<app>-<hash>.localhost` for generated domains. See [App domains on localhost](#app-domains-on-localhost). |
+| `LOCAL_DOMAIN_SUFFIX` | `localhost` | Suffix for generated domains |
 
 Use only letters and digits in passwords, because they go into connection URLs.
 
