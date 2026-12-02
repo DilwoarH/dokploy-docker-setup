@@ -1,0 +1,99 @@
+# Dokploy running locally with Docker Compose.
+#
+# Run ./setup.sh once before the first `docker compose up -d`. It:
+#   - turns this Docker engine into a single-node Swarm (Dokploy deploys apps as Swarm services)
+#   - creates the shared `dokploy-network` overlay network used below
+#   - creates /etc/dokploy on the host (Dokploy hard-codes this path)
+#   - writes a .env file with generated secrets
+#
+# Services:
+#   dokploy-postgres  Shared PostgreSQL 16. Holds Dokploy's own database plus any app databases.
+#                     Reachable as dokploy-postgres:5432 from anything on dokploy-network
+#                     (including apps you deploy with Dokploy) and as localhost:5432 from your machine.
+#   dokploy           The Dokploy UI/API on http://localhost:3000
+#   dokploy-traefik   Reverse proxy for apps deployed through Dokploy (ports 80/443)
+
+name: dokploy
+
+services:
+  dokploy-postgres:
+    image: postgres:${POSTGRES_VERSION:-16}
+    container_name: dokploy-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_SUPERUSER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?run ./setup.sh to create .env}
+      POSTGRES_DB: postgres
+      # Read by postgres/init/01-create-databases.sh on first start only
+      DOKPLOY_DB_PASSWORD: ${DOKPLOY_DB_PASSWORD:?run ./setup.sh to create .env}
+      APP_DATABASES: ${APP_DATABASES:-}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432"
+    networks:
+      - dokploy-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  dokploy:
+    image: dokploy/dokploy:${DOKPLOY_VERSION:-latest}
+    container_name: dokploy
+    restart: unless-stopped
+    depends_on:
+      dokploy-postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://dokploy:${DOKPLOY_DB_PASSWORD}@dokploy-postgres:5432/dokploy
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?run ./setup.sh to create .env}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      # Must be the same path on the host and in the container: Dokploy asks the
+      # Docker daemon to bind-mount files under /etc/dokploy into Traefik and your apps.
+      - /etc/dokploy:/etc/dokploy
+      - dokploy-docker-config:/root/.docker
+    ports:
+      - "${DOKPLOY_PORT:-3000}:3000"
+    networks:
+      - dokploy-network
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000').then(()=>process.exit(0)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  dokploy-traefik:
+    image: traefik:${TRAEFIK_VERSION:-v3.8.0}
+    container_name: dokploy-traefik
+    restart: unless-stopped
+    # Dokploy writes traefik.yml on startup, so wait until it is up.
+    depends_on:
+      dokploy:
+        condition: service_healthy
+    volumes:
+      - /etc/dokploy/traefik/traefik.yml:/etc/traefik/traefik.yml
+      - /etc/dokploy/traefik/dynamic:/etc/dokploy/traefik/dynamic
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    ports:
+      - "${TRAEFIK_HTTP_PORT:-80}:80/tcp"
+      - "${TRAEFIK_HTTPS_PORT:-443}:443/tcp"
+      - "${TRAEFIK_HTTPS_PORT:-443}:443/udp"
+    networks:
+      - dokploy-network
+
+volumes:
+  postgres-data:
+    name: dokploy-postgres-data
+  dokploy-docker-config:
+    name: dokploy-docker-config
+
+networks:
+  # Swarm overlay network created by setup.sh. Dokploy attaches every app it
+  # deploys to this network, which is how those apps reach dokploy-postgres.
+  dokploy-network:
+    external: true
