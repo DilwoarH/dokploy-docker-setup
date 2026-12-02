@@ -38,7 +38,7 @@ It walks you through each step and asks before changing anything:
 1. Checks that Docker, Compose v2 and `openssl` are available.
 2. Turns on Docker Swarm mode, if it isn't on already. Dokploy deploys apps as Swarm services.
 3. Creates `dokploy-network`, an attachable overlay network shared by all services and the apps you deploy.
-4. Creates `/etc/dokploy` and makes you its owner. This asks for your password once.
+4. Creates `/etc/dokploy` and makes you its owner, plus the `traefik` folder inside it. This asks for your password once.
 5. Asks for your settings and writes them to `.env`:
    - image versions
    - ports, with a warning if a port is already in use, and the range of ports for your apps
@@ -237,6 +237,7 @@ tar czf dokploy-files.tgz -C /etc dokploy
 ## Notes and gotchas
 
 - **Why `/etc/dokploy` is a host folder and not a named volume.** Dokploy always uses this path. It writes files there and then asks the Docker daemon to bind-mount them into Traefik and your apps. The path has to be the same inside the Dokploy container and on the host the daemon sees, so it can't be a named volume. Docker Desktop on macOS resolves these paths against your Mac's filesystem.
+- **Traefik and an empty `dokploy.yml`.** On a fresh install, Dokploy writes `/etc/dokploy/traefik/dynamic/dokploy.yml` with no routers in it. Traefik rejects that file and then ignores every route in the folder, so no domain works. Before Dokploy starts, [`dokploy/fix-traefik-config.mjs`](dokploy/fix-traefik-config.mjs) adds a placeholder router to the file. The placeholder matches no real host and serves nothing. Dokploy keeps it when it adds or removes its own routers. Check it ran with `docker compose logs dokploy | grep traefik-config`.
 - **Reloading Traefik from the Dokploy UI** may make Dokploy recreate the `dokploy-traefik` container itself, outside Compose. Running `docker compose up -d` brings back the Compose-managed version.
 - **Changing database passwords in `.env` later has no effect on existing roles.** Passwords are only applied when the database is first set up. To change one afterwards, run `ALTER ROLE ... PASSWORD ...` in psql and update `.env` to match.
 

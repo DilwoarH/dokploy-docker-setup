@@ -58,19 +58,21 @@ services:
       # Generated domains become localhost:<port> from this range (see dokploy-ports)
       APP_PORT_START: ${APP_PORT_START:-8000}
       APP_PORT_END: ${APP_PORT_END:-8099}
-    # Same as the image's own start command, with the local-ports patch run first.
+    # Same as the image's own start command, with two setup scripts run first
+    # (see dokploy/patch-local-ports.mjs and dokploy/fix-traefik-config.mjs).
     # If a future Dokploy image changes its start command, update this to match
     # (docker inspect dokploy/dokploy:<tag> -f '{{json .Config.Cmd}}').
     command:
       - sh
       - -c
       - >-
-        node /opt/local-ports/patch-local-ports.mjs;
+        node /opt/dokploy-local/patch-local-ports.mjs;
+        node /opt/dokploy-local/fix-traefik-config.mjs;
         node -r dotenv/config dist/wait-for-postgres.mjs &&
         node -r dotenv/config dist/migration.mjs &&
         exec node -r dotenv/config dist/server.mjs
     volumes:
-      - ./dokploy/patch-local-ports.mjs:/opt/local-ports/patch-local-ports.mjs:ro
+      - ./dokploy:/opt/dokploy-local:ro
       - /var/run/docker.sock:/var/run/docker.sock
       # Must be the same path on the host and in the container: Dokploy asks the
       # Docker daemon to bind-mount files under /etc/dokploy into Traefik and your apps.
@@ -99,13 +101,13 @@ services:
       dokploy:
         condition: service_healthy
     entrypoint: ["/usr/bin/tini", "--"]
-    command: ["node", "/opt/dokploy-ports/port-proxy.mjs"]
+    command: ["node", "/opt/dokploy-local/port-proxy.mjs"]
     environment:
       DATABASE_URL: postgres://dokploy:${DOKPLOY_DB_PASSWORD}@dokploy-postgres:5432/dokploy
       APP_PORT_START: ${APP_PORT_START:-8000}
       APP_PORT_END: ${APP_PORT_END:-8099}
     volumes:
-      - ./dokploy/port-proxy.mjs:/opt/dokploy-ports/port-proxy.mjs:ro
+      - ./dokploy:/opt/dokploy-local:ro
       - /etc/dokploy:/etc/dokploy
       # Used only to join the networks of isolated compose deployments.
       - /var/run/docker.sock:/var/run/docker.sock
@@ -124,17 +126,15 @@ services:
     depends_on:
       dokploy:
         condition: service_healthy
+    # Read traefik.yml from the mounted folder. Mounting the file itself fails on a
+    # fresh install: Compose creates this container before Dokploy has written it.
+    command: ["--configFile=/etc/dokploy/traefik/traefik.yml"]
     volumes:
-      # create_host_path: false makes a missing file an error. Otherwise Docker
-      # silently creates a directory named traefik.yml and Traefik breaks.
+      # setup.sh creates this folder. create_host_path: false makes a missing
+      # folder an error instead of Docker creating an empty one.
       - type: bind
-        source: /etc/dokploy/traefik/traefik.yml
-        target: /etc/traefik/traefik.yml
-        bind:
-          create_host_path: false
-      - type: bind
-        source: /etc/dokploy/traefik/dynamic
-        target: /etc/dokploy/traefik/dynamic
+        source: /etc/dokploy/traefik
+        target: /etc/dokploy/traefik
         bind:
           create_host_path: false
       - /var/run/docker.sock:/var/run/docker.sock:ro

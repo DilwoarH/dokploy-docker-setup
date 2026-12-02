@@ -190,6 +190,8 @@ else
   fi
   ok "Created $ETC_DIR."
 fi
+# Traefik mounts this folder, and it must exist before the first start.
+mkdir -p "$ETC_DIR/traefik/dynamic"
 
 # ---------------------------------------------------------------------------
 step "Configuration (.env)"
