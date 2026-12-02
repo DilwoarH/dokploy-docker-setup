@@ -219,6 +219,14 @@ if [ "$WRITE_ENV" = 1 ]; then
   ask_port POSTGRES_HOST_PORT "PostgreSQL port" 5432
   ask_port TRAEFIK_HTTP_PORT  "Traefik HTTP port" 80
   ask_port TRAEFIK_HTTPS_PORT "Traefik HTTPS port" 443
+  info "Each app gets its own port from a range, e.g. http://localhost:8001."
+  while true; do
+    ask APP_PORT_START "First app port" 8000 valid_port
+    ask APP_PORT_END   "Last app port" 8099 valid_port
+    if [ "$APP_PORT_END" -ge "$APP_PORT_START" ] && [ $((APP_PORT_END - APP_PORT_START)) -lt 1000 ]; then break; fi
+    warn "The last port must be at or above the first, and the range at most 1000 ports."
+    [ "$ASSUME_YES" = 1 ] && die "Invalid app port range."
+  done
 
   printf '\n  %sNetwork access%s\n' "$BOLD" "$RESET"
   info "By default the Dokploy UI and your apps are reachable only from this machine."
@@ -260,6 +268,7 @@ if [ "$WRITE_ENV" = 1 ]; then
   Dokploy    dokploy/dokploy:$DOKPLOY_VERSION  ->  http://localhost:$DOKPLOY_PORT
   Postgres   postgres:$POSTGRES_VERSION  ->  localhost:$POSTGRES_HOST_PORT (superuser: $POSTGRES_SUPERUSER)
   Traefik    traefik:$TRAEFIK_VERSION  ->  ports $TRAEFIK_HTTP_PORT / $TRAEFIK_HTTPS_PORT
+  App ports  http://localhost:$APP_PORT_START to http://localhost:$APP_PORT_END
   Access     $ACCESS_SUMMARY
   App DBs    ${APP_DB_SUMMARY:-none}
   Secrets    passwords and auth secret are saved in $ENV_FILE
@@ -281,6 +290,9 @@ DOKPLOY_PORT=$DOKPLOY_PORT
 POSTGRES_HOST_PORT=$POSTGRES_HOST_PORT
 TRAEFIK_HTTP_PORT=$TRAEFIK_HTTP_PORT
 TRAEFIK_HTTPS_PORT=$TRAEFIK_HTTPS_PORT
+# Generated app domains are localhost:<port> from this range
+APP_PORT_START=$APP_PORT_START
+APP_PORT_END=$APP_PORT_END
 # 127.0.0.1 = this machine only; 0.0.0.0 = also other devices on your network
 DOKPLOY_BIND_IP=$DOKPLOY_BIND_IP
 
