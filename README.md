@@ -8,7 +8,7 @@ Runs [Dokploy](https://dokploy.com) on your machine with Docker Compose. It incl
 | --- | --- | --- |
 | `dokploy` | Dokploy UI and API | http://localhost:3000 |
 | `dokploy-postgres` | Shared PostgreSQL 16 (Dokploy's database and your app databases) | `dokploy-postgres:5432` on `dokploy-network`, `localhost:5432` from your machine |
-| `dokploy-traefik` | Reverse proxy for apps deployed through Dokploy | ports 80 and 443 |
+| `dokploy-traefik` | Reverse proxy, used only if you add domains to apps | ports 80 and 443 |
 
 Persistent data:
 
@@ -44,7 +44,6 @@ It walks you through each step and asks before changing anything:
    - the Postgres superuser name
    - passwords: type your own, or press Enter to generate one
    - optionally, app databases to create on first start
-   - whether generated app domains use `*.localhost`
    - whether other devices on your network can reach Dokploy (the default is no)
 
    It shows a summary before writing anything.
@@ -66,34 +65,36 @@ docker compose up -d
 
 The first start takes a minute or two while Dokploy runs its database migrations. When it's ready, open http://localhost:3000 and create your admin account.
 
-## App domains on localhost
+## Reaching your apps by port
 
-By default, Dokploy generates domains like `myapp-1a2b3c-203-0-113-7.sslip.io`. This setup changes the generated domains to `myapp-1a2b3c.localhost`. That covers the **Generate domain** button, templates and the onboarding demo app.
+Each app you deploy gets its own port on this machine, for example http://localhost:8001. You don't need any domains, DNS or `/etc/hosts` changes.
 
-Browsers, `curl` and macOS resolve any `*.localhost` name to this machine, where Traefik routes the request to your app. So you can open `http://myapp-1a2b3c.localhost` with no DNS or `/etc/hosts` changes. If you changed `TRAEFIK_HTTP_PORT` from 80, add the port, for example `http://myapp-1a2b3c.localhost:8080`.
+For an **application**:
 
-You can also type any `<name>.localhost` domain by hand when you add a domain to an app. Leave HTTPS off, because certificates can't be issued for `.localhost`.
+1. Open the app in Dokploy and go to **Advanced → Ports**.
+2. Add a port:
+   - **Published port**: the port on your machine, for example `8001`. Pick one that isn't in use.
+   - **Target port**: the port the app listens on inside its container, for example `3000`.
+   - **Protocol**: TCP.
+3. Save, then redeploy the app.
+4. Open http://localhost:8001.
 
-### How it works
+For a **database** created in Dokploy, set **External port** on its page instead.
 
-Dokploy has no setting for the generated-domain suffix; it's built into Dokploy's code. When the container starts, [`dokploy/patch-local-domains.mjs`](dokploy/patch-local-domains.mjs) rewrites that one piece of the built code before Dokploy runs. The script never stops Dokploy from starting. If a future Dokploy version changes that code, the script logs a warning and generated domains go back to `sslip.io`. Check its output with:
+For a **Docker Compose** app, publish the port in the compose file itself:
 
-```bash
-docker compose logs dokploy | grep local-domains
+```yaml
+services:
+  web:
+    ports:
+      - "8001:3000"
 ```
 
-To turn it off or change the suffix, set these in `.env`:
+Things to know:
 
-- `LOCAL_DOMAINS=false` keeps Dokploy's default `sslip.io` domains.
-- `LOCAL_DOMAIN_SUFFIX` sets a different suffix, for example `dokploy.localhost`.
-
-Then recreate the container:
-
-```bash
-docker compose up -d --force-recreate dokploy
-```
-
-Domains Dokploy has already created are not changed.
+- Give every app a different published port. Keep track of which port belongs to which app, for example in the app's description in Dokploy.
+- Published app ports listen on all network interfaces, so other devices on your network can reach them too. `DOKPLOY_BIND_IP` doesn't apply to them, because Docker Swarm publishes them directly. Use the macOS firewall if you need to block them.
+- You don't need the **Domains** tab or the **Generate domain** button. Dokploy's generated domains end in `sslip.io` and point to your public IP, so they won't work locally.
 
 ## Using the shared database
 
@@ -147,7 +148,7 @@ Settings live in `.env`. See `.env.example` for the full list.
 
 | Variable | Default | Notes |
 | --- | --- | --- |
-| `DOKPLOY_VERSION` | `v0.31.7` | Dokploy image tag. Pinned to the version the local-domains patch was tested with. See [Upgrading Dokploy](#upgrading-dokploy). |
+| `DOKPLOY_VERSION` | `v0.31.7` | Dokploy image tag. Pinned to the version this setup was tested with. See [Upgrading Dokploy](#upgrading-dokploy). |
 | `POSTGRES_VERSION` | `16` | Dokploy's official installer uses 16 |
 | `TRAEFIK_VERSION` | `v3.8.0` | |
 | `DOKPLOY_PORT` | `3000` | |
@@ -158,8 +159,6 @@ Settings live in `.env`. See `.env.example` for the full list.
 | `DOKPLOY_DB_PASSWORD` | generated | Password for Dokploy's own `dokploy` role |
 | `BETTER_AUTH_SECRET` | generated | Signs Dokploy login sessions. If you change it, everyone has to log in again. |
 | `APP_DATABASES` | empty | Databases created on first start only |
-| `LOCAL_DOMAINS` | `true` | Use `<app>-<hash>.localhost` for generated domains. See [App domains on localhost](#app-domains-on-localhost). |
-| `LOCAL_DOMAIN_SUFFIX` | `localhost` | Suffix for generated domains |
 
 Use only letters and digits in passwords, because they go into connection URLs.
 
@@ -178,26 +177,16 @@ docker compose up -d              # start again
 
 By default, the Dokploy UI (port 3000) and Traefik (ports 80/443) listen on `127.0.0.1`, so only this machine can reach them. To open them to other devices on your network, set `DOKPLOY_BIND_IP=0.0.0.0` in `.env` and run `docker compose up -d`.
 
-Create the admin account before you do this. Until an admin account exists, anyone who can reach the UI can register as the admin, and the UI uses plain HTTP. Postgres always listens on `127.0.0.1` only.
+Create the admin account before you do this. Until an admin account exists, anyone who can reach the UI can register as the admin, and the UI uses plain HTTP. Postgres always listens on `127.0.0.1` only. Ports you publish for your apps are always open to your network (see [Reaching your apps by port](#reaching-your-apps-by-port)).
 
 ## Upgrading Dokploy
 
-`DOKPLOY_VERSION` is pinned because the [localhost domains patch](#app-domains-on-localhost) depends on Dokploy's internal code. To upgrade:
+`DOKPLOY_VERSION` is pinned, so Dokploy only changes when you choose. To upgrade:
 
 1. Back up first (see [Backups](#backups)).
 2. Set the new version in `.env`, for example `DOKPLOY_VERSION=v0.32.0`.
 3. Run `docker compose up -d`.
-4. Check that the patch still applied:
-
-   ```bash
-   docker compose logs dokploy | grep local-domains
-   ```
-
-   You should see `generated domains will use *.localhost`. A `WARNING` means generated domains have gone back to `sslip.io`; everything else still works. Also compare the image's start command with `command:` in `docker-compose.yml`:
-
-   ```bash
-   docker inspect dokploy/dokploy:v0.32.0 -f '{{json .Config.Cmd}}'
-   ```
+4. Wait for `docker compose ps` to show `dokploy` as `healthy`.
 
 ## Backups
 

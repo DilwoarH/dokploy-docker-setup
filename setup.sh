@@ -108,13 +108,6 @@ valid_secret() {
   if [[ "$1" =~ ^[A-Za-z0-9]{12,}$ ]]; then return 0; fi
   echo "  Use at least 12 letters and digits only (it goes into connection URLs)."; return 1
 }
-valid_suffix() {
-  if [[ "$1" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$ ]]; then
-    [[ "$1" == localhost || "$1" == *.localhost ]] || echo "  Note: names outside .localhost need your own DNS or /etc/hosts entries."
-    return 0
-  fi
-  echo "  Use lowercase letters, digits, dots and hyphens (e.g. localhost or dokploy.localhost)."; return 1
-}
 valid_nonempty() {
   if [ -n "$1" ] && [[ "$1" != *[[:space:]]* ]]; then return 0; fi
   echo "  Value cannot be empty or contain spaces."; return 1
@@ -216,7 +209,7 @@ if [ "$WRITE_ENV" = 1 ]; then
   info "Press Enter to accept the value in brackets."
 
   printf '\n  %sVersions%s\n' "$BOLD" "$RESET"
-  info "v0.31.7 is the version the local-domains patch was tested with."
+  info "v0.31.7 is the version this setup was tested with."
   ask DOKPLOY_VERSION  "Dokploy image tag" v0.31.7 valid_nonempty
   ask POSTGRES_VERSION "PostgreSQL version" 16 valid_nonempty
   ask TRAEFIK_VERSION  "Traefik image tag" v3.8.0 valid_nonempty
@@ -260,19 +253,6 @@ if [ "$WRITE_ENV" = 1 ]; then
     done
   fi
 
-  printf '\n  %sApp domains%s\n' "$BOLD" "$RESET"
-  info "Dokploy normally generates domains like myapp-1a2b3c-203-0-113-7.sslip.io."
-  info "Local domains make them myapp-1a2b3c.localhost instead, which always points to this machine."
-  LOCAL_DOMAIN_SUFFIX=localhost
-  if confirm "Use local domains for generated app domains?" Y; then
-    LOCAL_DOMAINS=true
-    ask LOCAL_DOMAIN_SUFFIX "Domain suffix (should end in .localhost to work without DNS setup)" localhost valid_suffix
-    DOMAIN_SUMMARY="<app>-<hash>.$LOCAL_DOMAIN_SUFFIX"
-  else
-    LOCAL_DOMAINS=false
-    DOMAIN_SUMMARY="<app>-<hash>-<ip>.sslip.io (Dokploy default)"
-  fi
-
   BETTER_AUTH_SECRET="$(openssl rand -hex 32)"
 
   step "Summary"
@@ -281,7 +261,6 @@ if [ "$WRITE_ENV" = 1 ]; then
   Postgres   postgres:$POSTGRES_VERSION  ->  localhost:$POSTGRES_HOST_PORT (superuser: $POSTGRES_SUPERUSER)
   Traefik    traefik:$TRAEFIK_VERSION  ->  ports $TRAEFIK_HTTP_PORT / $TRAEFIK_HTTPS_PORT
   Access     $ACCESS_SUMMARY
-  Domains    $DOMAIN_SUMMARY
   App DBs    ${APP_DB_SUMMARY:-none}
   Secrets    passwords and auth secret are saved in $ENV_FILE
 EOF
@@ -314,9 +293,6 @@ APP_DATABASES=$APP_DATABASES
 
 # --- Dokploy ---
 BETTER_AUTH_SECRET=$BETTER_AUTH_SECRET
-# Generated app domains: <app>-<hash>.<suffix> instead of <app>-<hash>-<ip>.sslip.io
-LOCAL_DOMAINS=$LOCAL_DOMAINS
-LOCAL_DOMAIN_SUFFIX=$LOCAL_DOMAIN_SUFFIX
 EOF
   umask 022
   ok "Wrote $ENV_FILE (readable only by you)."
