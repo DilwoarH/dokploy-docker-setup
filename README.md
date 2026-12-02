@@ -26,22 +26,37 @@ Persistent data:
 
 ## Getting started
 
-Run the one-time setup:
+Run the setup script:
 
 ```bash
 ./setup.sh
 ```
 
-This script:
+It walks you through each step and asks before changing anything:
 
-1. Turns on Docker Swarm mode. Dokploy deploys apps as Swarm services.
-2. Creates `dokploy-network`, an attachable overlay network shared by all services and the apps you deploy.
-3. Creates `/etc/dokploy` and makes you its owner. This step asks for your password.
-4. Creates `.env` from `.env.example` with randomly generated passwords and secrets.
+1. Checks that Docker, Compose v2 and `openssl` are available.
+2. Turns on Docker Swarm mode, if it isn't on already. Dokploy deploys apps as Swarm services.
+3. Creates `dokploy-network`, an attachable overlay network shared by all services and the apps you deploy.
+4. Creates `/etc/dokploy` and makes you its owner. This asks for your password once.
+5. Asks for your settings and writes them to `.env`:
+   - image versions
+   - ports, with a warning if a port is already in use
+   - the Postgres superuser name
+   - passwords: type your own, or press Enter to generate one
+   - optionally, app databases to create on first start
 
-The script is safe to re-run, and it never overwrites an existing `.env`.
+   It shows a summary before writing anything.
+6. Offers to start the stack and waits until Dokploy is healthy.
 
-Start the stack:
+Press Enter at any prompt to accept the default shown in brackets. The script is safe to re-run: it skips steps that are already done and asks before replacing an existing `.env`.
+
+To accept every default without being asked (for example in CI):
+
+```bash
+./setup.sh --yes
+```
+
+If you didn't start the stack during setup, start it with:
 
 ```bash
 docker compose up -d
