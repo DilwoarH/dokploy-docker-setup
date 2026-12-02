@@ -216,7 +216,8 @@ if [ "$WRITE_ENV" = 1 ]; then
   info "Press Enter to accept the value in brackets."
 
   printf '\n  %sVersions%s\n' "$BOLD" "$RESET"
-  ask DOKPLOY_VERSION  "Dokploy image tag" latest valid_nonempty
+  info "v0.31.7 is the version the local-domains patch was tested with."
+  ask DOKPLOY_VERSION  "Dokploy image tag" v0.31.7 valid_nonempty
   ask POSTGRES_VERSION "PostgreSQL version" 16 valid_nonempty
   ask TRAEFIK_VERSION  "Traefik image tag" v3.8.0 valid_nonempty
 
@@ -225,6 +226,18 @@ if [ "$WRITE_ENV" = 1 ]; then
   ask_port POSTGRES_HOST_PORT "PostgreSQL port" 5432
   ask_port TRAEFIK_HTTP_PORT  "Traefik HTTP port" 80
   ask_port TRAEFIK_HTTPS_PORT "Traefik HTTPS port" 443
+
+  printf '\n  %sNetwork access%s\n' "$BOLD" "$RESET"
+  info "By default the Dokploy UI and your apps are reachable only from this machine."
+  info "Opening them to your network lets anyone on it reach the UI over plain HTTP,"
+  info "and register as admin if you haven't created the admin account yet."
+  if confirm "Allow access from other devices on your network?" N; then
+    DOKPLOY_BIND_IP=0.0.0.0
+    ACCESS_SUMMARY="this machine and your network (0.0.0.0)"
+  else
+    DOKPLOY_BIND_IP=127.0.0.1
+    ACCESS_SUMMARY="this machine only (127.0.0.1)"
+  fi
 
   printf '\n  %sShared PostgreSQL%s\n' "$BOLD" "$RESET"
   ask POSTGRES_SUPERUSER "Superuser name" postgres valid_name
@@ -267,6 +280,7 @@ if [ "$WRITE_ENV" = 1 ]; then
   Dokploy    dokploy/dokploy:$DOKPLOY_VERSION  ->  http://localhost:$DOKPLOY_PORT
   Postgres   postgres:$POSTGRES_VERSION  ->  localhost:$POSTGRES_HOST_PORT (superuser: $POSTGRES_SUPERUSER)
   Traefik    traefik:$TRAEFIK_VERSION  ->  ports $TRAEFIK_HTTP_PORT / $TRAEFIK_HTTPS_PORT
+  Access     $ACCESS_SUMMARY
   Domains    $DOMAIN_SUMMARY
   App DBs    ${APP_DB_SUMMARY:-none}
   Secrets    passwords and auth secret are saved in $ENV_FILE
@@ -288,6 +302,8 @@ DOKPLOY_PORT=$DOKPLOY_PORT
 POSTGRES_HOST_PORT=$POSTGRES_HOST_PORT
 TRAEFIK_HTTP_PORT=$TRAEFIK_HTTP_PORT
 TRAEFIK_HTTPS_PORT=$TRAEFIK_HTTPS_PORT
+# 127.0.0.1 = this machine only; 0.0.0.0 = also other devices on your network
+DOKPLOY_BIND_IP=$DOKPLOY_BIND_IP
 
 # --- Shared Postgres ---
 POSTGRES_SUPERUSER=$POSTGRES_SUPERUSER

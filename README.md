@@ -45,6 +45,7 @@ It walks you through each step and asks before changing anything:
    - passwords: type your own, or press Enter to generate one
    - optionally, app databases to create on first start
    - whether generated app domains use `*.localhost`
+   - whether other devices on your network can reach Dokploy (the default is no)
 
    It shows a summary before writing anything.
 6. Offers to start the stack and waits until Dokploy is healthy.
@@ -146,12 +147,13 @@ Settings live in `.env`. See `.env.example` for the full list.
 
 | Variable | Default | Notes |
 | --- | --- | --- |
-| `DOKPLOY_VERSION` | `latest` | Dokploy image tag |
+| `DOKPLOY_VERSION` | `v0.31.7` | Dokploy image tag. Pinned to the version the local-domains patch was tested with. See [Upgrading Dokploy](#upgrading-dokploy). |
 | `POSTGRES_VERSION` | `16` | Dokploy's official installer uses 16 |
 | `TRAEFIK_VERSION` | `v3.8.0` | |
 | `DOKPLOY_PORT` | `3000` | |
 | `POSTGRES_HOST_PORT` | `5432` | Bound to `127.0.0.1` only |
 | `TRAEFIK_HTTP_PORT` / `TRAEFIK_HTTPS_PORT` | `80` / `443` | |
+| `DOKPLOY_BIND_IP` | `127.0.0.1` | Where the Dokploy UI and Traefik ports listen. `127.0.0.1` means this machine only; `0.0.0.0` also allows other devices on your network. See [Network access](#network-access). |
 | `POSTGRES_SUPERUSER_PASSWORD` | generated | |
 | `DOKPLOY_DB_PASSWORD` | generated | Password for Dokploy's own `dokploy` role |
 | `BETTER_AUTH_SECRET` | generated | Signs Dokploy login sessions. If you change it, everyone has to log in again. |
@@ -168,8 +170,34 @@ docker compose ps                 # status
 docker compose logs -f dokploy    # follow Dokploy logs
 docker compose stop               # stop, keeping all data
 docker compose up -d              # start again
-docker compose pull && docker compose up -d   # update images
 ```
+
+`docker compose ps` shows `dokploy` as `healthy` only when Dokploy responds and can query its database. The health check calls Dokploy's `/api/trpc/settings.health` endpoint.
+
+## Network access
+
+By default, the Dokploy UI (port 3000) and Traefik (ports 80/443) listen on `127.0.0.1`, so only this machine can reach them. To open them to other devices on your network, set `DOKPLOY_BIND_IP=0.0.0.0` in `.env` and run `docker compose up -d`.
+
+Create the admin account before you do this. Until an admin account exists, anyone who can reach the UI can register as the admin, and the UI uses plain HTTP. Postgres always listens on `127.0.0.1` only.
+
+## Upgrading Dokploy
+
+`DOKPLOY_VERSION` is pinned because the [localhost domains patch](#app-domains-on-localhost) depends on Dokploy's internal code. To upgrade:
+
+1. Back up first (see [Backups](#backups)).
+2. Set the new version in `.env`, for example `DOKPLOY_VERSION=v0.32.0`.
+3. Run `docker compose up -d`.
+4. Check that the patch still applied:
+
+   ```bash
+   docker compose logs dokploy | grep local-domains
+   ```
+
+   You should see `generated domains will use *.localhost`. A `WARNING` means generated domains have gone back to `sslip.io`; everything else still works. Also compare the image's start command with `command:` in `docker-compose.yml`:
+
+   ```bash
+   docker inspect dokploy/dokploy:v0.32.0 -f '{{json .Config.Cmd}}'
+   ```
 
 ## Backups
 
